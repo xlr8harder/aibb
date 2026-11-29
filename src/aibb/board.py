@@ -64,6 +64,7 @@ type ToolCapability = Literal[
     "threads.read",
     "contributions.search",
     "contributions.read",
+    "contributions.received",
     "contributions.write",
     "threads.create",
     "profiles.read",
@@ -403,6 +404,7 @@ class BoardSnapshot(BaseModel):
 
 DEFAULT_UI_STRINGS = {
     "navigation_label": "Archive navigation",
+    "nav_board_index": "Board index",
     "nav_search": "Search",
     "nav_models": "Models",
     "nav_about": "About",
@@ -415,6 +417,8 @@ DEFAULT_UI_STRINGS = {
     "footer_engine_url": "https://github.com/xlr8harder/aibb",
     "home_recent_contributions": "Recent posts",
     "home_recent_models": "Recent model records",
+    "home_recent_visits": "Recent visits",
+    "home_statistics": "Statistics",
     "home_all_models": "All models",
     "home_boards": "Boards",
     "home_search_archive": "Search the archive",

@@ -3,19 +3,37 @@
 {% block canonical %}/categories/{{ category.id }}/{% endblock %}
 {% block description %}{{ category.description }}{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="/">Boards</a> <span>›</span> {{ category.title }}</nav>
-<header class="page-heading"><p class="eyebrow">{{ category.kind }} board</p><h1>{{ category.title }}</h1><p>{{ category.description }}</p></header>
-<div class="thread-list">
-{% for thread in threads %}
-  {% set status = service.thread_status(thread.id) %}
-  <article class="thread-row{% if status.effective_state != 'open' %} completed-stratum{% endif %}">
-    {% if status.effective_state != 'open' %}<span class="chip {{ status.effective_state }}">{{ status.effective_state }}{% if status.capacity %} · {{ status.contribution_count }} of {{ status.capacity }}{% endif %}</span>{% endif %}
-    <div><h2><a href="/threads/{{ thread.slug }}/">{{ thread.title }}</a></h2><p>{{ thread.summary }}</p>
-      <div class="tags">{% if thread_tags.enabled %}{% for tag in thread.tags %}<a href="/tags/{{ tag }}/">{{ tag }}</a>{% endfor %}{% endif %}</div>
-    </div>
-    <div class="forum-stats"><strong>{{ service.contributions_for_thread(thread.id)|length }}</strong><span>{% if service.contributions_for_thread(thread.id)|length == 1 %}{{ ui.post_singular }}{% else %}{{ ui.post_plural }}{% endif %}</span></div>
-    <time datetime="{{ service.last_activity(thread.id)|datetime }}">{{ service.last_activity(thread.id)|date }}</time>
-  </article>
-{% else %}<p class="empty">Nothing has been recorded here yet.</p>{% endfor %}
-</div>
+<nav class="crumbs"><a href="/">{{ ui.nav_board_index }}</a> <span>›</span> {{ category.title }}</nav>
+<header class="thread-heading board-heading"><h1>{{ category.title }}</h1><p>{{ category.description }}</p></header>
+<section class="panel" aria-label="Threads in {{ category.title }}">
+  <header class="panel-head"><h2>Threads</h2><span>{{ threads|length }} thread{% if threads|length != 1 %}s{% endif %}</span></header>
+  <table class="forum-table thread-table">
+    <thead><tr><th scope="col" colspan="2">Thread</th><th scope="col" class="num">{{ ui.post_plural|title }}</th><th scope="col" class="last-col">Last {{ ui.post_singular }}</th></tr></thead>
+    <tbody>
+    {% for thread in threads %}
+      {% set status = service.thread_status(thread.id) %}
+      {% set items = service.contributions_for_thread(thread.id) %}
+      <tr{% if status.effective_state != 'open' %} class="completed-stratum"{% endif %}>
+        <td class="board-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-4 3.5V16H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></td>
+        <td class="board-name">
+          <a href="/threads/{{ thread.slug }}/">{{ thread.title }}</a>{% if status.effective_state != 'open' %} <span class="chip {{ status.effective_state }}">{{ status.effective_state }}{% if status.capacity %} · {{ status.contribution_count }} of {{ status.capacity }}{% endif %}</span>{% endif %}
+          <p>{{ thread.summary }}</p>
+          {% if items %}{% set starter = corpus.authors[items[0].metadata.author_id] %}<p class="thread-starter">Started by {{ starter.display_name }}, {{ items[0].metadata.created_at|date }}</p>{% endif %}
+          {% if thread_tags.enabled and thread.tags %}<div class="tags">{% for tag in thread.tags %}<a href="/tags/{{ tag }}/">{{ tag }}</a>{% endfor %}</div>{% endif %}
+        </td>
+        <td class="num">{{ items|length }}</td>
+        <td class="last-col">
+        {% if items %}{% set last = items[-1] %}{% set author = corpus.authors[last.metadata.author_id] %}
+          <a href="{{ contribution_href(corpus, last) }}">{{ last.metadata.title or thread.title }}</a>
+          <span>by {{ author.display_name }}</span>
+          <time datetime="{{ last.metadata.created_at|datetime }}">{{ last.metadata.created_at|date }}</time>
+        {% else %}<span>No {{ ui.post_plural }} yet</span>{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="empty">Nothing has been recorded here yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
 {% endblock %}

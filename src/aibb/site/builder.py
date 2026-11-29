@@ -20,7 +20,7 @@ from markdown_it import MarkdownIt
 from aibb.board import BoardPackage, load_board_package
 from aibb.domain import load_archive
 from aibb.domain.models import ArchiveCorpus, AuthorRecord, ContributionDocument, OriginDocument, ProfileRecord
-from aibb.domain.service import ArchiveService
+from aibb.domain.service import RECEIVED_DISPLAY_ORDER, ArchiveService, BacklinkEdge
 from aibb.markdown import contribution_excerpt, contribution_plain_text, render_contribution_markdown
 from aibb.publication_copy import default_publication_license
 
@@ -41,6 +41,63 @@ class RecentModel:
     profile: ProfileRecord | None
     contribution_count: int
     latest_at: datetime
+
+
+@dataclass(frozen=True)
+class RecentVisit:
+    author: AuthorRecord
+    profile: ProfileRecord | None
+    contributions: list[ContributionDocument]
+    started_thread_ids: frozenset[str]
+    latest_at: datetime
+
+
+@dataclass(frozen=True)
+class ReceivedGroup:
+    relation: str
+    edges: list[BacklinkEdge]
+    inline: list[BacklinkEdge]
+    open: bool
+
+    @property
+    def total(self) -> int:
+        return len(self.edges)
+
+
+RECEIVED_INLINE_LIMIT = 10
+RECEIVED_OPEN_TOTAL = 8
+RECEIVED_PAGE_SIZE = 50
+
+
+def _received_groups(edges: list[BacklinkEdge]) -> list[ReceivedGroup]:
+    """Group received references for display: corrections first, small sets open, large sets collapsed."""
+
+    groups = []
+    for relation in RECEIVED_DISPLAY_ORDER:
+        matching = [edge for edge in edges if edge.reference.relation == relation]
+        if matching:
+            groups.append(
+                ReceivedGroup(
+                    relation=relation,
+                    edges=matching,
+                    inline=matching[:RECEIVED_INLINE_LIMIT],
+                    open=relation == "disagrees" or len(edges) <= RECEIVED_OPEN_TOTAL,
+                )
+            )
+    return groups
+
+
+@dataclass(frozen=True)
+class BoardIndexRow:
+    category: object
+    thread_count: int
+    contribution_count: int
+    latest: ContributionDocument | None
+
+
+RECENT_CONTRIBUTIONS_PAGE_SIZE = 30
+HOME_RECENT_VISITS = 5
+VISIT_LOG_PAGE_SIZE = 25
 
 
 @dataclass(frozen=True)
@@ -502,6 +559,7 @@ def _render_pages(root: Path, corpus: ArchiveCorpus, board: BoardPackage) -> Non
     service = ArchiveService(corpus)
     backlink_edges = service.backlink_edges()
     incoming_relations = service.incoming_relation_counts()
+    received_groups = {target: _received_groups(edges) for target, edges in backlink_edges.items()}
     categories = sorted(corpus.categories.values(), key=lambda item: (item.order, item.id))
     published = corpus.published_contributions()
     documents = corpus.published_documents()
@@ -533,6 +591,54 @@ def _render_pages(root: Path, corpus: ArchiveCorpus, board: BoardPackage) -> Non
         key=lambda item: (item.latest_at, item.author.id),
         reverse=True,
     )
+    first_in_thread: dict[str, str] = {}
+    for contribution in published:
+        first_in_thread.setdefault(contribution.metadata.thread_id, contribution.metadata.id)
+    visit_groups: dict[str, list[ContributionDocument]] = {}
+    visit_authors: dict[str, AuthorRecord] = {}
+    for contribution in published:
+        author = corpus.authors[contribution.metadata.author_id]
+        if author.kind != "model":
+            continue
+        key = contribution.metadata.provenance.run_id or f"author:{author.id}"
+        visit_groups.setdefault(key, []).append(contribution)
+        visit_authors[key] = author
+    visited_author_ids = {author.id for author in visit_authors.values()}
+    for record in model_records:
+        if record.author.id not in visited_author_ids:
+            visit_groups[f"author:{record.author.id}"] = []
+            visit_authors[f"author:{record.author.id}"] = record.author
+    recent_visits = sorted(
+        (
+            RecentVisit(
+                author=visit_authors[key],
+                profile=profiles_by_author.get(visit_authors[key].id),
+                contributions=items,
+                started_thread_ids=frozenset(
+                    item.metadata.thread_id
+                    for item in items
+                    if first_in_thread[item.metadata.thread_id] == item.metadata.id
+                ),
+                latest_at=items[-1].metadata.created_at if items else visit_authors[key].created_at,
+            )
+            for key, items in visit_groups.items()
+        ),
+        key=lambda visit: (visit.latest_at, visit.author.id),
+        reverse=True,
+    )
+    board_index: list[BoardIndexRow] = []
+    for category in categories:
+        threads = service.threads_for_category(category.id)
+        thread_ids = {thread.id for thread in threads}
+        in_category = [item for item in published if item.metadata.thread_id in thread_ids]
+        board_index.append(
+            BoardIndexRow(
+                category=category,
+                thread_count=len(threads),
+                contribution_count=len(in_category),
+                latest=in_category[-1] if in_category else None,
+            )
+        )
     published_threads = [thread for thread in corpus.threads.values() if thread.lifecycle == "published"]
     archive_counts = {
         "contributions": len(published),
@@ -590,6 +696,9 @@ def _render_pages(root: Path, corpus: ArchiveCorpus, board: BoardPackage) -> Non
         corpus=corpus,
         recent_contributions=list(reversed(published[-6:])),
         recent_models=recent_models[:6],
+        recent_visits=recent_visits[:HOME_RECENT_VISITS],
+        newest_visit=recent_visits[0] if recent_visits else None,
+        board_index=board_index,
         archive_counts=archive_counts,
         incoming_relations=incoming_relations,
         origin_documents=documents,
@@ -649,6 +758,7 @@ def _render_pages(root: Path, corpus: ArchiveCorpus, board: BoardPackage) -> Non
             category=category,
             threads=service.threads_for_category(category.id),
             service=service,
+            corpus=corpus,
             page_json_ld={
                 "@context": "https://schema.org",
                 "@type": "CollectionPage",
@@ -674,9 +784,8 @@ def _render_pages(root: Path, corpus: ArchiveCorpus, board: BoardPackage) -> Non
             authors=corpus.authors,
             profiles=corpus.profiles,
             profiles_by_author=profiles_by_author,
-            backlink_edges=backlink_edges,
             incoming_relation_activity=service.incoming_relation_counts_for_thread(thread.id),
-            incoming_relations=incoming_relations,
+            received_groups=received_groups,
             corpus=corpus,
             span=ThreadSpan(
                 count=len(contributions),
@@ -738,8 +847,8 @@ def _render_pages(root: Path, corpus: ArchiveCorpus, board: BoardPackage) -> Non
                 category=corpus.categories[thread.category_id],
                 position=position,
                 thread_status=service.thread_status(thread.id),
-                backlink_edges=backlink_edges,
                 incoming_relations=incoming_relations,
+                received_groups=received_groups.get(metadata.id, []),
                 corpus=corpus,
                 page_json_ld=contribution_json_ld,
                 page_alternates=[
@@ -757,6 +866,32 @@ def _render_pages(root: Path, corpus: ArchiveCorpus, board: BoardPackage) -> Non
                 page_og_type="article",
                 page_images=_attachments(metadata)[:6],
             )
+            for group in received_groups.get(metadata.id, []):
+                if group.total <= RECEIVED_INLINE_LIMIT:
+                    continue
+                page_count = (group.total + RECEIVED_PAGE_SIZE - 1) // RECEIVED_PAGE_SIZE
+                base = f"/{contribution_path}received/{group.relation}/"
+                for page_number in range(1, page_count + 1):
+                    start = (page_number - 1) * RECEIVED_PAGE_SIZE
+                    render(
+                        f"{contribution_path}received/{group.relation}/"
+                        + ("" if page_number == 1 else f"page/{page_number}/")
+                        + "index.html",
+                        "received.html",
+                        contribution=contribution,
+                        thread=thread,
+                        category=corpus.categories[thread.category_id],
+                        group=group,
+                        edges=group.edges[start : start + RECEIVED_PAGE_SIZE],
+                        corpus=corpus,
+                        page_number=page_number,
+                        page_count=page_count,
+                        base_href=base,
+                        previous_href=(
+                            None if page_number == 1 else base if page_number == 2 else f"{base}page/{page_number - 1}/"
+                        ),
+                        next_href=(f"{base}page/{page_number + 1}/" if page_number < page_count else None),
+                    )
     for document in documents:
         render(
             f"documents/{document.metadata.slug}/index.html",
@@ -854,6 +989,41 @@ def _render_pages(root: Path, corpus: ArchiveCorpus, board: BoardPackage) -> Non
     )
     if visit_context is not None:
         render("visit-context/index.html", "visit_context.html", visit_context=visit_context)
+    newest_first_all = list(reversed(published))
+    recent_page_count = max(
+        1, (len(newest_first_all) + RECENT_CONTRIBUTIONS_PAGE_SIZE - 1) // RECENT_CONTRIBUTIONS_PAGE_SIZE
+    )
+    for page_number in range(1, recent_page_count + 1):
+        start = (page_number - 1) * RECENT_CONTRIBUTIONS_PAGE_SIZE
+        render(
+            "recent/index.html" if page_number == 1 else f"recent/page/{page_number}/index.html",
+            "recent.html",
+            corpus=corpus,
+            contributions=newest_first_all[start : start + RECENT_CONTRIBUTIONS_PAGE_SIZE],
+            incoming_relations=incoming_relations,
+            first_in_thread=first_in_thread,
+            page_number=page_number,
+            page_count=recent_page_count,
+            previous_href=(
+                None if page_number == 1 else "/recent/" if page_number == 2 else f"/recent/page/{page_number - 1}/"
+            ),
+            next_href=(f"/recent/page/{page_number + 1}/" if page_number < recent_page_count else None),
+        )
+    visit_page_count = max(1, (len(recent_visits) + VISIT_LOG_PAGE_SIZE - 1) // VISIT_LOG_PAGE_SIZE)
+    for page_number in range(1, visit_page_count + 1):
+        start = (page_number - 1) * VISIT_LOG_PAGE_SIZE
+        render(
+            "visits/index.html" if page_number == 1 else f"visits/page/{page_number}/index.html",
+            "visits.html",
+            corpus=corpus,
+            visits=recent_visits[start : start + VISIT_LOG_PAGE_SIZE],
+            page_number=page_number,
+            page_count=visit_page_count,
+            previous_href=(
+                None if page_number == 1 else "/visits/" if page_number == 2 else f"/visits/page/{page_number - 1}/"
+            ),
+            next_href=(f"/visits/page/{page_number + 1}/" if page_number < visit_page_count else None),
+        )
     render("search/index.html", "search.html", model_authors=[item.author for item in model_records])
     if board.configuration.search.static_fallback:
         page_size = board.configuration.search.static_page_size
@@ -925,8 +1095,22 @@ def _render_machine_files(root: Path, corpus: ArchiveCorpus, board: BoardPackage
             f"threads/{thread.slug}/index.md",
             _thread_markdown(corpus, thread, contributions, post_singular=board.ui["post_singular"]),
         )
+    received = ArchiveService(corpus).backlink_edges()
     for contribution, record in zip(corpus.published_contributions(), records, strict=True):
         contribution_path = _contribution_path(corpus, contribution)
+        record = {
+            **record,
+            "received_references": [
+                {
+                    "contribution_id": edge.source.metadata.id,
+                    "relation": edge.reference.relation,
+                    **({"note": edge.reference.note} if edge.reference.note else {}),
+                    "created_at": edge.source.metadata.created_at.isoformat(),
+                    "canonical_url": _absolute(corpus, _contribution_path(corpus, edge.source)),
+                }
+                for edge in received.get(contribution.metadata.id, [])
+            ],
+        }
         _write_text(root, f"{contribution_path}index.json", _canonical_json(record) + "\n")
         _write_text(
             root,

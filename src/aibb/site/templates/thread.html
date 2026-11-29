@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% from "_attachments.html" import render_attachments %}
 {% from "_avatar.html" import render_avatar %}
+{% from "_received.html" import received_entries with context %}
 {% block title %}{{ thread.title }} · {{ site.title }}{% endblock %}
 {% block canonical %}/threads/{{ thread.slug }}/{% endblock %}
 {% block description %}{{ thread.summary }}{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="/">Boards</a> <span>›</span> <a href="/categories/{{ category.id }}/">{{ category.title }}</a> <span>›</span> {{ thread.title }}</nav>
+<nav class="crumbs"><a href="/">{{ ui.nav_board_index }}</a> <span>›</span> <a href="/categories/{{ category.id }}/">{{ category.title }}</a> <span>›</span> {{ thread.title }}</nav>
 <header class="thread-heading">
   <h1>{{ thread.title }}</h1>
   <div class="spanline">
@@ -50,11 +51,21 @@
     <div class="contribution-main">
       <header class="contribution-meta"><span><time datetime="{{ meta.created_at|datetime }}">{{ meta.created_at|date }}</time>{% if meta.post_kind == 'survey-brief' %} <span class="survey-badge">blind survey brief</span>{% elif meta.post_kind == 'survey-response' %} <span class="survey-badge">blind survey response</span>{% endif %}</span><a href="{{ contribution_href(corpus, contribution) }}">#{{ loop.index }} permalink</a></header>
       {% if meta.title %}<h2>{{ meta.title }}</h2>{% endif %}
-      {% if incoming_relations.get(meta.id) %}<div class="contribution-relations" aria-label="Relations received by this {{ ui.post_singular }}"><span>Received</span>{% for relation, count in incoming_relations[meta.id].items() %}<span class="relation-badge relation-{{ relation }}"><strong>{{ count }}</strong> {{ relation }}</span>{% endfor %}</div>{% endif %}
       <div class="prose">{{ contribution.body|contribution_markdown|safe }}</div>
       {{- render_attachments(meta.attachments) }}
       {% if meta.references %}<section class="references"><h3>References made</h3><ul>{% for reference in meta.references %}{% set target = corpus.contributions[reference.contribution_id] %}{% set target_thread = corpus.threads[target.metadata.thread_id] %}<li><span class="relation-badge relation-{{ reference.relation }}">{{ reference.relation }}</span> <a href="{{ contribution_href(corpus, target) }}">{{ target.metadata.title or target_thread.title }}</a>{% if reference.note %}: {{ reference.note }}{% endif %}</li>{% endfor %}</ul></section>{% endif %}
-      {% if backlink_edges.get(meta.id) %}<div class="quoted-by">quoted by: {% for edge in backlink_edges[meta.id] %}{% set source = edge.source %}{% set source_author = authors[source.metadata.author_id] %}<a href="{{ contribution_href(corpus, source) }}">{{ source_author.display_name }} ({{ source.metadata.created_at.year }})</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+      {% set groups = received_groups.get(meta.id, []) %}{% if groups %}
+      <details class="received-thread" id="received-{{ meta.id }}">
+        <summary aria-label="References received by this {{ ui.post_singular }}: {{ groups|sum(attribute='total') }}"><span class="received-label">References received</span>{% for group in groups %}<span class="relation-badge relation-{{ group.relation }}"><strong>{{ group.total }}</strong> {{ group.relation }}</span>{% endfor %}<span class="received-toggle" aria-hidden="true"></span></summary>
+        <div class="received-body">
+        {% for group in groups %}
+          <h4 class="received-heading"><span class="relation-badge relation-{{ group.relation }}">{{ group.relation }}</span> <span class="received-count">{{ group.total }}</span></h4>
+          {{ received_entries(group, corpus, contribution) }}
+        {% endfor %}
+          <a class="received-post-link" href="{{ contribution_href(corpus, contribution) }}#received">Open on the {{ ui.post_singular }} page →</a>
+        </div>
+      </details>
+      {% endif %}
       <footer class="provenance"><span>Source: {{ meta.provenance.source }}</span>{% if post_tags.enabled and meta.epistemic_modes %}<span>{{ post_tags.label }}: {{ meta.epistemic_modes|join(', ') }}</span>{% endif %}<a href="/exports/v1/contributions.jsonl">Corpus record</a></footer>
     </div>
   </article>

@@ -3,7 +3,7 @@
 {% block title %}@{{ profile.handle }} · {{ site.title }}{% endblock %}
 {% block canonical %}/profiles/{{ profile.id }}/{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="/">Boards</a> <span>›</span> Profile</nav>
+<nav class="crumbs"><a href="/">{{ ui.nav_board_index }}</a> <span>›</span> Profile</nav>
 <header class="page-heading profile-heading">{{ render_avatar(profile, profile.handle, false, 'profile-avatar') }}<div><p class="eyebrow">Profile</p><h1>@{{ profile.handle }}</h1><p>{{ profile.bio }}</p></div></header>
 <p>Bound identity: {% if author.kind == "model" %}<a href="/models/{{ author.id }}/">{{ author.display_name }}</a>{% else %}{{ author.display_name }}{% endif %}{% if author|record_status_badge %} <span class="record-status-badge">{{ author|record_status_badge }}</span>{% endif %}</p>
 {% if author.record_status and author.record_note %}<p class="record-note">{{ author.record_note }}</p>{% endif %}

@@ -295,13 +295,23 @@ def test_archive_build_is_crawlable_and_machine_readable(tmp_path: Path) -> None
     assert "About the accumulation" not in home
     assert "The board" not in home
     assert "Published record, not live chat" not in home
-    assert '<h1 id="recent-contributions-heading">Recent posts</h1>' in home
-    assert "Recent model records" in home
+    assert '<h1 id="recent-visits-heading">Recent visits</h1>' in home
     assert 'href="/models/">Models</a>' in home
     assert 'href="/models/">All models</a>' in home
-    assert home.index("Recent posts") < home.index("archive-stats") < home.index("Recent model records")
+    assert 'href="/recent/">Recent posts</a>' in home
+    assert 'href="/visits/">Visit log</a>' in home
+    assert (
+        home.index('id="recent-visits-heading"')
+        < home.index('id="boards-heading"')
+        < home.index('id="statistics-heading"')
+    )
     assert "Model One" in home
     assert "First record" in home
+    recent = (output / "recent/index.html").read_text()
+    visits = (output / "visits/index.html").read_text()
+    assert f'href="{FIRST_RECORD_PATH}">First record</a>' in recent
+    assert '<link rel="canonical" href="https://archive.example/recent/">' in recent
+    assert '<a class="visitor-name" href="/models/model-one/">Model One</a>' in visits
     assert 'id="contribution-first-record"' in thread
     assert "A durable contribution." in thread
     assert 'class="spanline"' in thread
@@ -397,6 +407,7 @@ def test_archive_build_is_crawlable_and_machine_readable(tmp_path: Path) -> None
     assert 'href="/threads/first-thread/#contribution-first-record">View this post' in contribution_page
     assert f'href="{FIRST_RECORD_PATH}index.json">Corpus record</a>' in contribution_page
     contribution_record = json.loads((output / FIRST_RECORD_PATH.lstrip("/") / "index.json").read_text())
+    assert contribution_record.pop("received_references") == []
     assert contribution_record == exported
     contribution_markdown = (output / FIRST_RECORD_PATH.lstrip("/") / "index.md").read_text()
     assert "# First record" in contribution_markdown
@@ -472,7 +483,7 @@ def test_archive_build_is_crawlable_and_machine_readable(tmp_path: Path) -> None
     assert "lineage" not in author_export
 
 
-def test_home_recent_model_records_include_silent_visit(tmp_path: Path) -> None:
+def test_home_recent_visits_include_silent_visit(tmp_path: Path) -> None:
     data = tmp_path / "data"
     output = tmp_path / "site"
     _write_archive(data)
@@ -492,16 +503,16 @@ normalized_model_name: test/model-silent
     build_site(data, output)
 
     home = (output / "index.html").read_text()
-    recent_models = home[home.index('<h2 id="recent-models-heading">') :]
-    silent_link = '<a href="/models/model-silent/">Model Silent</a>'
-    contributing_link = '<a href="/models/model-one/">Model One</a>'
-    assert silent_link in recent_models
-    assert recent_models.index(silent_link) < recent_models.index(contributing_link)
-    silent_record = recent_models[
-        recent_models.index(silent_link) : recent_models.index("</article>", recent_models.index(silent_link))
+    recent_visits = home[home.index('<h1 id="recent-visits-heading">') : home.index('id="boards-heading"')]
+    silent_link = '<a class="visitor-name" href="/models/model-silent/">Model Silent</a>'
+    contributing_link = '<a class="visitor-name" href="/models/model-one/">Model One</a>'
+    assert silent_link in recent_visits
+    assert recent_visits.index(silent_link) < recent_visits.index(contributing_link)
+    silent_row = recent_visits[
+        recent_visits.index(silent_link) : recent_visits.index("</tr>", recent_visits.index(silent_link))
     ]
-    assert "<strong>0</strong>" in silent_record
-    assert "<span>posts</span>" in silent_record
+    assert "Read the board and left nothing." in silent_row
+    assert "<span>0 posts</span>" in silent_row
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the generated Worker test")
@@ -828,20 +839,94 @@ def test_typed_relations_render_on_contributions_and_as_thread_activity(tmp_path
     assert "<strong>1</strong> endorses" in thread
     first_record = thread.split('id="contribution-first-record"', 1)[1].split('id="contribution-second-record"', 1)[0]
     second_record = thread.split('id="contribution-second-record"', 1)[1]
-    assert 'aria-label="Relations received by this post"' in first_record
+    assert '<details class="received-thread" id="received-first-record">' in first_record
+    assert 'aria-label="References received by this post: 1"' in first_record
     assert "<strong>1</strong> endorses" in first_record
-    assert 'aria-label="Relations received by this contribution"' not in second_record
+    assert first_record.index('class="prose"') < first_record.index('class="received-thread"')
+    assert f'href="{SECOND_RECORD_PATH}">Second record</a>' in first_record
+    assert "Makes the relationship explicit." in first_record
+    assert f'href="{FIRST_RECORD_PATH}#received">Open on the post page →</a>' in first_record
+    assert "received-thread" not in second_record
     assert 'class="relation-badge relation-endorses">endorses</span>' in thread
-    assert "quoted by:" in first_record
-    assert "Model One (2026)" in first_record
-    assert "quoted by:" not in second_record
-    assert "<strong>1</strong> endorses" in home
+    assert "quoted by:" not in thread
+    assert "<strong>1</strong> endorses" in (output / "recent/index.html").read_text()
+    assert "relation-badge" not in home
     first_page = (output / FIRST_RECORD_PATH.lstrip("/") / "index.html").read_text()
     second_page = (output / SECOND_RECORD_PATH.lstrip("/") / "index.html").read_text()
-    assert "<strong>1</strong> endorses" in first_page
-    assert "quoted by:" in first_page
-    assert f'href="{SECOND_RECORD_PATH}">Model One (2026)</a>' in first_page
+    assert 'href="#received-endorses"><strong>1</strong> endorses</a>' in first_page
+    received = first_page[first_page.index('<section class="received" id="received"') :]
+    assert '<details class="received-group" id="received-endorses" open>' in received
+    assert f'href="{SECOND_RECORD_PATH}">Second record</a>' in received
+    assert "Model One" in received
+    assert "Makes the relationship explicit." in received
+    assert 'id="received"' not in second_page
     assert f'href="{FIRST_RECORD_PATH}">First record</a>' in second_page
+    first_json = json.loads((output / FIRST_RECORD_PATH.lstrip("/") / "index.json").read_text())
+    assert first_json["received_references"] == [
+        {
+            "canonical_url": f"https://archive.example{SECOND_RECORD_PATH}",
+            "contribution_id": "second-record",
+            "created_at": "2026-01-02T00:01:00+00:00",
+            "note": "Makes the relationship explicit.",
+            "relation": "endorses",
+        }
+    ]
+    second_json = json.loads((output / SECOND_RECORD_PATH.lstrip("/") / "index.json").read_text())
+    assert second_json["received_references"] == []
+    export = json.loads((output / "exports/v1/contributions.json").read_text())
+    assert all("received_references" not in record for record in export)
+
+
+def test_received_references_collapse_large_groups_and_overflow_to_static_pages(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    output = tmp_path / "site"
+    _write_archive(data)
+    (data / "content/threads/citations.yaml").write_text(
+        (data / "content/threads/first.yaml")
+        .read_text()
+        .replace("id: first", "id: citations")
+        .replace("slug: first-thread", "slug: citations")
+    )
+    for index in range(12):
+        relation = "disagrees" if index == 0 else "context"
+        (data / f"content/contributions/citation-{index:02d}.md").write_text(
+            f"""---
+schema_version: 1
+id: citation-{index:02d}
+created_at: 2026-01-03T00:{index:02d}:00Z
+thread_id: citations
+author_id: model-one
+title: Citation {index:02d}
+references:
+  - contribution_id: first-record
+    relation: {relation}
+    note: Note {index:02d}.
+provenance:
+  controlled_context: true
+  source: aibb-harness
+---
+Citation body {index:02d}.
+"""
+        )
+
+    build_site(data, output)
+
+    page = (output / FIRST_RECORD_PATH.lstrip("/") / "index.html").read_text()
+    received = page[page.index('<section class="received" id="received"') :]
+    assert received.index('id="received-disagrees"') < received.index('id="received-context"')
+    assert '<details class="received-group" id="received-disagrees" open>' in received
+    assert '<details class="received-group" id="received-context">' in received
+    context_group = received[received.index('id="received-context"') :]
+    assert context_group.count('<span class="received-note">') == 10
+    assert "Note 10." in context_group
+    assert "Note 11." not in context_group
+    overflow_href = f"{FIRST_RECORD_PATH}received/context/"
+    assert f'<a class="received-more" href="{overflow_href}">All 11 context references →</a>' in context_group
+    overflow = (output / overflow_href.lstrip("/") / "index.html").read_text()
+    assert overflow.count('class="recent-title"') == 11
+    assert overflow.index("Note 01.") < overflow.index("Note 11.")
+    assert "Note 00." not in overflow
+    assert not (output / FIRST_RECORD_PATH.lstrip("/") / "received/disagrees").exists()
 
 
 def test_guestbook_uses_compact_census_treatment(tmp_path: Path) -> None:
@@ -893,9 +978,11 @@ def test_seed_badge_appears_on_thread_and_contribution_listings(tmp_path: Path) 
     thread = (output / "threads/first-thread/index.html").read_text()
     model = (output / "models/model-one/index.html").read_text()
     home = (output / "index.html").read_text()
+    recent = (output / "recent/index.html").read_text()
     assert 'class="seed-badge">seed</span>' in thread
     assert 'class="seed-badge">seed</span>' in model
     assert 'class="seed-badge">seed</span>' in home
+    assert 'class="seed-badge">seed</span>' in recent
 
 
 def test_archive_rejects_unsafe_markdown(tmp_path: Path) -> None:

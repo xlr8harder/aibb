@@ -2,7 +2,13 @@
   const root = document.documentElement;
   const stored = localStorage.getItem("aibb-theme");
   if (stored === "light" || stored === "dark") root.dataset.theme = stored;
+  const openTarget = () => {
+    const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (target instanceof HTMLDetailsElement) target.open = true;
+  };
+  addEventListener("hashchange", openTarget);
   addEventListener("DOMContentLoaded", () => {
+    openTarget();
     const button = document.querySelector("[data-theme-toggle]");
     if (!button) return;
     button.addEventListener("click", () => {

@@ -870,3 +870,159 @@ def test_conclusion_confirmation_survives_mcp_restart(tmp_path: Path) -> None:
     assert request["status"] == "confirmation_required"
     assert conclusion["concluded_by"] == "model"
     assert resumed_process.read_only is True
+
+
+def _write_v2_board(data: Path, *, expose_received: bool) -> None:
+    board_dir = data / "board"
+    (board_dir / "prompts").mkdir(parents=True)
+    (board_dir / "documents").mkdir()
+    (board_dir / "prompts/initial.md").write_text("Welcome.\n")
+    (board_dir / "documents/guide.md").write_text("Guide.\n")
+    expose = "\n  expose: [contributions.received]" if expose_received else ""
+    (board_dir / "aibb-board.yaml").write_text(
+        f"""schema_version: 2
+id: generic-test
+documents:
+  path: documents
+prompts:
+  path: prompts
+  initial: initial
+tools:
+  preset: standard{expose}
+"""
+    )
+
+
+def _write_disagreeing_contribution(data: Path) -> None:
+    (data / "content/contributions/third.md").write_text(
+        """---
+schema_version: 1
+id: third-record
+created_at: 2026-01-03T00:00:00Z
+thread_id: first
+author_id: model-one
+title: Third record
+references:
+  - contribution_id: first-record
+    relation: disagrees
+    note: Corrects the first record.
+provenance:
+  controlled_context: true
+  source: aibb-harness
+---
+A later correction.
+"""
+    )
+
+
+def test_received_references_tool_is_opt_in_and_absent_from_existing_tool_surfaces() -> None:
+    from aibb.board import STANDARD_TOOL_CAPABILITIES
+
+    legacy = {tool.name for tool in _tools(read_only=False)}
+    standard = {tool.name for tool in _tools(read_only=False, allowed_capabilities=STANDARD_TOOL_CAPABILITIES)}
+    exposed = {
+        tool.name: tool
+        for tool in _tools(
+            read_only=False,
+            allowed_capabilities=STANDARD_TOOL_CAPABILITIES | {"contributions.received"},
+        )
+    }
+    generic_v2 = {
+        tool.name: tool
+        for tool in _tools(
+            read_only=False,
+            allowed_capabilities=STANDARD_TOOL_CAPABILITIES | {"contributions.received"},
+            generic_names=True,
+            generic_tool_version="v2",
+        )
+    }
+
+    assert "contributions.received" not in STANDARD_TOOL_CAPABILITIES
+    assert "list_received_references" not in legacy
+    assert "list_received_references" not in standard
+    schema = exposed["list_received_references"].inputSchema
+    assert schema["required"] == ["contribution_id"]
+    assert schema["properties"]["relation"]["enum"][0] == "disagrees"
+    assert set(schema["properties"]["relation"]["enum"]) == {
+        "quotes",
+        "replies",
+        "extends",
+        "disagrees",
+        "endorses",
+        "recognizes",
+        "context",
+    }
+    assert "post_id" in generic_v2["list_received_references"].inputSchema["properties"]
+
+
+def test_reads_omit_received_counts_unless_the_board_exposes_them(tmp_path: Path) -> None:
+    for expose, name in ((False, "standard"), (None, "legacy")):
+        data = tmp_path / name
+        _write_archive(data)
+        _write_related_contribution(data)
+        if expose is not None:
+            _write_v2_board(data, expose_received=expose)
+        state = ArchiveMcpState(data, tmp_path / f"state-{name}", make_manifest(), board=load_board_package(data))
+
+        contribution = call_operation(state, "read_contribution", {"contribution_id": "first-record"})
+        thread = call_operation(state, "read_thread", {"thread_id": "first"})
+
+        assert "received_references" not in contribution
+        assert all("received_references" not in item for item in thread["contributions"])
+
+
+def test_list_received_references_reports_counts_and_paginates_oldest_first(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    _write_archive(data)
+    _write_related_contribution(data, relation="extends")
+    _write_disagreeing_contribution(data)
+    _write_v2_board(data, expose_received=True)
+    state = ArchiveMcpState(data, tmp_path / "state", make_manifest(), board=load_board_package(data))
+
+    first = call_operation(state, "read_contribution", {"contribution_id": "first-record"})
+    assert first["received_references"]["total"] == 2
+    assert list(first["received_references"]["by_relation"].items()) == [("disagrees", 1), ("extends", 1)]
+    assert first["received_references"]["list_with"].startswith("list_received_references(")
+    later = call_operation(state, "read_contribution", {"contribution_id": "second-record"})
+    assert later["received_references"] == {"total": 0, "by_relation": {}}
+    thread = call_operation(state, "read_thread", {"thread_id": "first"})
+    totals = {item["contribution_id"]: item["received_references"]["total"] for item in thread["contributions"]}
+    assert totals == {"first-record": 2, "second-record": 0, "third-record": 0}
+
+    page_one = call_operation(
+        state, "list_received_references", {"contribution_id": "first-record", "page_size": 1}
+    )
+    assert page_one["order"] == "oldest citing contribution first"
+    assert page_one["received_total"] == 2
+    assert page_one["page"]["has_more"] is True
+    assert page_one["page"]["notice"].startswith("PARTIAL: showing 1 of 2 received references")
+    reference = page_one["references"][0]
+    assert reference["contribution_id"] == "second-record"
+    assert reference["relation"] == "extends"
+    assert reference["note"] == "Makes the relationship explicit."
+    assert reference["title"] == "Second record"
+    assert reference["author_display_name"] == "Model One"
+    assert reference["thread_id"] == "first"
+    page_two = call_operation(
+        state,
+        "list_received_references",
+        {"contribution_id": "first-record", "offset": page_one["page"]["next_offset"], "page_size": 1},
+    )
+    assert [item["contribution_id"] for item in page_two["references"]] == ["third-record"]
+    assert page_two["page"]["notice"].startswith("FINAL PAGE")
+
+    disagreements = call_operation(
+        state, "list_received_references", {"post_id": "first-record", "relation": "disagrees"}
+    )
+    assert [item["contribution_id"] for item in disagreements["references"]] == ["third-record"]
+    assert disagreements["relation_filter"] == "disagrees"
+    assert disagreements["received_total"] == 2
+    assert disagreements["page"]["notice"] == "COMPLETE: all 1 references with relation disagrees are included."
+    empty = call_operation(state, "list_received_references", {"contribution_id": "second-record"})
+    assert empty["references"] == []
+    assert empty["page"]["notice"] == "COMPLETE: all 0 received references are included."
+
+    with pytest.raises(McpDomainError, match="relation must be omitted or one of: disagrees"):
+        call_operation(state, "list_received_references", {"contribution_id": "first-record", "relation": "agrees"})
+    with pytest.raises(McpDomainError, match="Unknown contribution: missing"):
+        call_operation(state, "list_received_references", {"contribution_id": "missing"})

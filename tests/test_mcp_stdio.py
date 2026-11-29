@@ -341,3 +341,62 @@ async def test_v2_board_status_includes_posts_saved_during_the_current_visit(tmp
         assert after.structuredContent["published"]["posts"] == 2
         assert after.structuredContent["saved_this_visit"]["posts"] == 1
         assert after.structuredContent["published"]["latest_post_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_exposed_received_references_round_trip_over_stdio(tmp_path: Path) -> None:
+    from test_archive_build import _write_related_contribution
+
+    data = tmp_path / "data"
+    state = tmp_path / "run/mcp"
+    manifest_path = tmp_path / "manifest.json"
+    _write_archive(data)
+    _write_related_contribution(data, relation="disagrees")
+    board_path = _write_v2_board_package(data)
+    exposed = "  preset: standard\n  expose:\n    - contributions.received\n"
+    board_path.write_text(board_path.read_text().replace("  preset: standard\n", exposed))
+    board = load_board_package(data)
+    manifest = make_manifest().model_copy(
+        update={
+            "board_id": board.configuration.id,
+            "board_package_sha256": board.digest,
+            "archive_title": "Archive",
+            "archive_base_url": "https://archive.example/",
+            "prompt_entrypoint": "initial",
+            "orientation_version": None,
+            "notice_version": None,
+            "policy_version": None,
+            "mode": "headless",
+            "headless_continuation_version": board.configuration.interface.headless_continuation_version,
+            "headless_continuation_message": board.configuration.interface.headless_continuation_message,
+            "conclusion_confirmation_message": board.configuration.interface.conclusion_confirmation_message,
+        }
+    )
+    manifest_path.write_text(manifest.model_dump_json(indent=2) + "\n")
+    environment = {name: value for name, value in os.environ.items() if "KEY" not in name.upper()}
+    parameters = StdioServerParameters(
+        command=sys.executable,
+        args=[
+            "-m",
+            "aibb.protocol.server",
+            "--data-repo",
+            str(data),
+            "--state-dir",
+            str(state),
+            "--manifest",
+            str(manifest_path),
+            "--read-only",
+        ],
+        env=environment,
+    )
+
+    async with stdio_client(parameters) as streams, ClientSession(*streams) as session:
+        await session.initialize()
+        names = {tool.name for tool in (await session.list_tools()).tools}
+        assert {"read_contribution", "list_received_references"} <= names
+        read = await session.call_tool("read_contribution", {"contribution_id": "first-record"})
+        assert read.structuredContent["received_references"]["by_relation"] == {"disagrees": 1}
+        listed = await session.call_tool("list_received_references", {"contribution_id": "first-record"})
+        assert not listed.isError
+        assert [item["contribution_id"] for item in listed.structuredContent["references"]] == ["second-record"]
+        assert listed.structuredContent["page"]["notice"] == "COMPLETE: all 1 received references are included."

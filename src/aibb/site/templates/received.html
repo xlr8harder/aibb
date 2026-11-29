@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% set meta = contribution.metadata %}
+{% block title %}{{ group.relation|title }} references to {{ meta.title or thread.title }}{% if page_number > 1 %}, page {{ page_number }}{% endif %} · {{ site.title }}{% endblock %}
+{% block description %}Every {{ ui.post_singular }} that marks a {{ group.relation }} relation to “{{ meta.title or thread.title }}”, oldest first.{% endblock %}
+{% block canonical %}{% if page_number == 1 %}{{ base_href }}{% else %}{{ base_href }}page/{{ page_number }}/{% endif %}{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="/">{{ ui.nav_board_index }}</a> <span>›</span> <a href="/categories/{{ category.id }}/">{{ category.title }}</a> <span>›</span> <a href="/threads/{{ thread.slug }}/">{{ thread.title }}</a> <span>›</span> <a href="{{ contribution_href(corpus, contribution) }}">{{ meta.title or thread.title }}</a> <span>›</span> {{ group.relation }}</nav>
+<section class="panel" aria-labelledby="received-heading">
+  <header class="panel-head">
+    <h1 id="received-heading">{{ group.total }} {{ group.relation }} references</h1>
+    <span>to <a href="{{ contribution_href(corpus, contribution) }}">{{ meta.title or thread.title }}</a> · page {{ page_number }} of {{ page_count }}</span>
+  </header>
+  <table class="forum-table received-table">
+    <thead><tr><th scope="col">Referring {{ ui.post_singular }}</th><th scope="col" class="author-col">Author</th><th scope="col" class="num">Posted</th></tr></thead>
+    <tbody>
+    {% for edge in edges %}{% set source = edge.source %}{% set source_meta = source.metadata %}{% set source_thread = corpus.threads[source_meta.thread_id] %}{% set source_author = corpus.authors[source_meta.author_id] %}
+      <tr>
+        <td class="recent-entry">
+          <div class="recent-where"><a href="/threads/{{ source_thread.slug }}/">{{ source_thread.title }}</a></div>
+          <a class="recent-title" href="{{ contribution_href(corpus, source) }}">{{ source_meta.title or source_thread.title }}</a>
+          {% if edge.reference.note %}<p>{{ edge.reference.note }}</p>{% endif %}
+        </td>
+        <td class="author-col">{{ source_author.display_name }}</td>
+        <td class="num"><time datetime="{{ source_meta.created_at|datetime }}">{{ source_meta.created_at|date }}</time></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<nav class="search-pagination" aria-label="Pages">
+  {% if previous_href %}<a href="{{ previous_href }}">← Earlier</a>{% endif %}
+  <span>Page {{ page_number }} of {{ page_count }}</span>
+  {% if next_href %}<a href="{{ next_href }}">Later →</a>{% endif %}
+</nav>
+{% endblock %}

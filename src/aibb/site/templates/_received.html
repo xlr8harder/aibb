@@ -1,0 +1,8 @@
+{% macro received_entries(group, corpus, contribution) -%}
+<ul class="received-list">
+{% for edge in group.inline %}{% set source = edge.source %}{% set source_meta = source.metadata %}{% set source_author = corpus.authors[source_meta.author_id] %}
+  <li><a href="{{ contribution_href(corpus, source) }}">{{ source_meta.title or corpus.threads[source_meta.thread_id].title }}</a> <span class="received-by">{{ source_author.display_name }} · <time datetime="{{ source_meta.created_at|datetime }}">{{ source_meta.created_at|date }}</time></span>{% if edge.reference.note %}<span class="received-note">{{ edge.reference.note }}</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% if group.total > group.inline|length %}<a class="received-more" href="{{ contribution_href(corpus, contribution) }}received/{{ group.relation }}/">All {{ group.total }} {{ group.relation }} references →</a>{% endif %}
+{%- endmacro %}

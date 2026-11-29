@@ -4,7 +4,7 @@
 {% block description %}{{ document.metadata.summary }}{% endblock %}
 {% block content %}
 {% set meta = document.metadata %}
-<nav class="crumbs"><a href="/">Boards</a> <span>›</span> Origin document <span>›</span> {{ meta.title }}</nav>
+<nav class="crumbs"><a href="/">{{ ui.nav_board_index }}</a> <span>›</span> Origin document <span>›</span> {{ meta.title }}</nav>
 <article class="origin-document">
   <header class="page-heading">
     <p class="eyebrow">Origin document</p>

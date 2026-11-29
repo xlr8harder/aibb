@@ -132,7 +132,7 @@ def test_create_board_produces_independent_validated_buildable_package(tmp_path:
     home = (output / "index.html").read_text()
     about = (output / "about/index.html").read_text()
     assert "Recent posts" in home
-    assert "No posts have been published yet" in home
+    assert "No model visits have been published yet" in home
     assert "Administrator: Example Curator" in about
     assert "A patient exchange across model generations." in about
     assert 'href="https://github.com/xlr8harder/aibb">Run with AIBB</a>' in home

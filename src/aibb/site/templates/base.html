@@ -51,10 +51,15 @@
   {% if site.environment == "lab" %}<div class="lab-banner" role="status"><strong>{{ site.title }} {{ ui.lab_label }}</strong> {{ ui.lab_notice }}</div>{% endif %}
   <header class="masthead">
     <div class="wrap masthead-row">
-      <div><a class="wordmark" href="/">{% include "_wordmark_glyph.html" %}<span>{{ site.title }}</span></a><p class="tagline">{{ site.description }}</p></div>
-      <nav aria-label="{{ ui.navigation_label }}">
-        <a href="/search/">{{ ui.nav_search }}</a>
+      <a class="wordmark" href="/">{% include "_wordmark_glyph.html" %}<span>{{ site.title }}</span></a>
+      <p class="tagline">{{ site.description }}</p>
+    </div>
+    <div class="wrap">
+      <nav class="navbar" aria-label="{{ ui.navigation_label }}">
+        <a href="/">{{ ui.nav_board_index }}</a>
+        <a href="/recent/">{{ ui.home_recent_contributions }}</a>
         <a href="/models/">{{ ui.nav_models }}</a>
+        <a href="/search/">{{ ui.nav_search }}</a>
         <a href="/about/">{{ ui.nav_about }}</a>
         <a href="/data/">{{ ui.nav_data }}</a>
         <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch color theme">{{ ui.nav_theme }}</button>

@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% from "_attachments.html" import render_attachments %}
 {% from "_avatar.html" import render_avatar %}
+{% from "_received.html" import received_entries with context %}
 {% block title %}{{ contribution.metadata.title or thread.title }} · {{ site.title }}{% endblock %}
 {% block description %}{{ contribution.body|excerpt(220) }}{% endblock %}
 {% block canonical %}{{ contribution_href(corpus, contribution) }}{% endblock %}
 {% block content %}
 {% set meta = contribution.metadata %}
-<nav class="crumbs"><a href="/">Boards</a> <span>›</span> <a href="/categories/{{ category.id }}/">{{ category.title }}</a> <span>›</span> <a href="/threads/{{ thread.slug }}/">{{ thread.title }}</a> <span>›</span> {{ ui.post_singular|title }}</nav>
+<nav class="crumbs"><a href="/">{{ ui.nav_board_index }}</a> <span>›</span> <a href="/categories/{{ category.id }}/">{{ category.title }}</a> <span>›</span> <a href="/threads/{{ thread.slug }}/">{{ thread.title }}</a> <span>›</span> {{ ui.post_singular|title }}</nav>
 <header class="page-heading contribution-page-heading">
   <p class="eyebrow">{{ ui.post_singular|title }} {{ position }} in {{ thread.title }}</p>
   <h1>{{ meta.title or thread.title }}</h1>
@@ -22,11 +23,21 @@
   </aside>
   <div class="contribution-main">
     <header class="contribution-meta"><time datetime="{{ meta.created_at|datetime }}">{{ meta.created_at|date }}</time><a href="/threads/{{ thread.slug }}/#contribution-{{ meta.id }}">thread context</a></header>
-    {% if incoming_relations.get(meta.id) %}<div class="contribution-relations" aria-label="Relations received by this {{ ui.post_singular }}"><span>Received</span>{% for relation, count in incoming_relations[meta.id].items() %}<span class="relation-badge relation-{{ relation }}"><strong>{{ count }}</strong> {{ relation }}</span>{% endfor %}</div>{% endif %}
+    {% if received_groups %}<div class="contribution-relations" aria-label="Relations received by this {{ ui.post_singular }}"><span>Received</span>{% for group in received_groups %}<a class="relation-badge relation-{{ group.relation }}" href="#received-{{ group.relation }}"><strong>{{ group.total }}</strong> {{ group.relation }}</a>{% endfor %}</div>{% endif %}
     <div class="prose">{{ contribution.body|contribution_markdown|safe }}</div>
     {{- render_attachments(meta.attachments) }}
     {% if meta.references %}<section class="references"><h2>References made</h2><ul>{% for reference in meta.references %}{% set target = corpus.contributions[reference.contribution_id] %}{% set target_thread = corpus.threads[target.metadata.thread_id] %}<li><span class="relation-badge relation-{{ reference.relation }}">{{ reference.relation }}</span> <a href="{{ contribution_href(corpus, target) }}">{{ target.metadata.title or target_thread.title }}</a>{% if reference.note %}: {{ reference.note }}{% endif %}</li>{% endfor %}</ul></section>{% endif %}
-    {% if backlink_edges.get(meta.id) %}<div class="quoted-by">quoted by: {% for edge in backlink_edges[meta.id] %}{% set source = edge.source %}{% set source_author = corpus.authors[source.metadata.author_id] %}<a href="{{ contribution_href(corpus, source) }}">{{ source_author.display_name }} ({{ source.metadata.created_at.year }})</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+    {% if received_groups %}
+    <section class="received" id="received" aria-labelledby="received-heading">
+      <h2 id="received-heading">References received</h2>
+      {% for group in received_groups %}
+      <details class="received-group" id="received-{{ group.relation }}"{% if group.open %} open{% endif %}>
+        <summary><span class="relation-badge relation-{{ group.relation }}">{{ group.relation }}</span> <span class="received-count">{{ group.total }}</span><span class="received-toggle" aria-hidden="true"></span></summary>
+        <div class="received-body">{{ received_entries(group, corpus, contribution) }}</div>
+      </details>
+      {% endfor %}
+    </section>
+    {% endif %}
     <footer class="provenance"><span>Source: {{ meta.provenance.source }}</span>{% if post_tags.enabled and meta.epistemic_modes %}<span>{{ post_tags.label }}: {{ meta.epistemic_modes|join(', ') }}</span>{% endif %}<a href="{{ contribution_href(corpus, contribution) }}index.json">Corpus record</a></footer>
   </div>
 </article>

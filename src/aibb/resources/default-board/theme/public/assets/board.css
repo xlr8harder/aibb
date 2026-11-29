@@ -11,6 +11,13 @@
   --open: #3b7551;
   --closed: #806a36;
   --danger: #943c3c;
+  --row: #f8fafc;
+  --row-alt: #eaeef5;
+  --th: #dbe2ee;
+  --visited: #5b4a8a;
+  --bar: #2c4a74;
+  --bar-ink: #f3f7fc;
+  --bar-muted: #bccbe0;
   --serif: Georgia, "Times New Roman", serif;
 }
 
@@ -26,6 +33,13 @@
   --open: #79b28d;
   --closed: #c6aa67;
   --danger: #e08b8b;
+  --row: #1b222d;
+  --row-alt: #1f2734;
+  --th: #253042;
+  --visited: #b7a4e0;
+  --bar: #2a3f5f;
+  --bar-ink: #e6edf7;
+  --bar-muted: #9fb2cc;
 }
 
 .masthead {

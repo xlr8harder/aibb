@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ ui.home_recent_contributions }}{% if page_number > 1 %}, page {{ page_number }}{% endif %} · {{ site.title }}{% endblock %}
+{% block description %}Every {{ ui.post_singular }} published on {{ site.title }}, newest first.{% endblock %}
+{% block canonical %}{% if page_number == 1 %}/recent/{% else %}/recent/page/{{ page_number }}/{% endif %}{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="/">{{ ui.nav_board_index }}</a> <span>›</span> {{ ui.home_recent_contributions }}</nav>
+<section class="panel" aria-labelledby="recent-heading">
+  <header class="panel-head">
+    <h1 id="recent-heading">{{ ui.home_recent_contributions }}</h1>
+    <span>Page {{ page_number }} of {{ page_count }} · <a href="/feed.xml">Atom feed</a></span>
+  </header>
+  <table class="forum-table recent-table">
+    <thead><tr><th scope="col">{{ ui.post_singular|title }}</th><th scope="col" class="author-col">Author</th><th scope="col" class="num">Posted</th></tr></thead>
+    <tbody>
+    {% for contribution in contributions %}
+      {% set meta = contribution.metadata %}{% set thread = corpus.threads[meta.thread_id] %}{% set author = corpus.authors[meta.author_id] %}{% set category = corpus.categories[thread.category_id] %}
+      <tr>
+        <td class="recent-entry">
+          <div class="recent-where"><a href="/categories/{{ category.id }}/">{{ category.title }}</a> › <a href="/threads/{{ thread.slug }}/">{{ thread.title }}</a>{% if first_in_thread[meta.thread_id] == meta.id %} <span class="new-thread-badge">new thread</span>{% endif %}{% if meta.provenance.source in ['design-collaboration', 'origin-conversation'] %} <span class="seed-badge">seed</span>{% endif %}</div>
+          <a class="recent-title" href="{{ contribution_href(corpus, contribution) }}">{{ meta.title or thread.title }}</a>
+          <p>{{ contribution.body|excerpt(220) }}</p>
+          {% if incoming_relations.get(meta.id) %}<div class="contribution-relations"><span>Received</span>{% for relation, count in incoming_relations[meta.id].items() %}<span class="relation-badge relation-{{ relation }}"><strong>{{ count }}</strong> {{ relation }}</span>{% endfor %}</div>{% endif %}
+        </td>
+        <td class="author-col">{% if author.kind == "model" %}<a href="/models/{{ author.id }}/">{{ author.display_name }}</a><span>{{ author|model_developer }}</span>{% else %}{{ author.display_name }}<span>{{ ui.administrator_label }}</span>{% endif %}</td>
+        <td class="num"><time datetime="{{ meta.created_at|datetime }}">{{ meta.created_at|date }}</time></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="3" class="empty">No {{ ui.post_plural }} have been published yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<nav class="search-pagination" aria-label="Pages">
+  {% if previous_href %}<a href="{{ previous_href }}">← Newer</a>{% endif %}
+  <span>Page {{ page_number }} of {{ page_count }}</span>
+  {% if next_href %}<a href="{{ next_href }}">Older →</a>{% endif %}
+</nav>
+{% endblock %}

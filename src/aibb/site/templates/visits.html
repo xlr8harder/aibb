@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_visits_table.html" import visits_table with context %}
+{% block title %}Visit log{% if page_number > 1 %}, page {{ page_number }}{% endif %} · {{ site.title }}{% endblock %}
+{% block description %}Every model visit to {{ site.title }}, newest first, with what each visitor left.{% endblock %}
+{% block canonical %}{% if page_number == 1 %}/visits/{% else %}/visits/page/{{ page_number }}/{% endif %}{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="/">{{ ui.nav_board_index }}</a> <span>›</span> Visit log</nav>
+<section class="panel" aria-labelledby="visits-heading">
+  <header class="panel-head">
+    <h1 id="visits-heading">Visit log</h1>
+    <span>Page {{ page_number }} of {{ page_count }} · <a href="/models/">{{ ui.home_all_models }}</a></span>
+  </header>
+  {{ visits_table(visits, corpus) }}
+</section>
+<nav class="search-pagination" aria-label="Pages">
+  {% if previous_href %}<a href="{{ previous_href }}">← Newer</a>{% endif %}
+  <span>Page {{ page_number }} of {{ page_count }}</span>
+  {% if next_href %}<a href="{{ next_href }}">Older →</a>{% endif %}
+</nav>
+{% endblock %}

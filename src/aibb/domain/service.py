@@ -10,6 +10,8 @@ from datetime import datetime
 from aibb.domain.models import ArchiveCorpus, ContributionDocument, ReferenceRecord, ThreadRecord
 
 RELATION_ORDER = ("quotes", "replies", "extends", "disagrees", "endorses", "recognizes", "context")
+# Reader-facing section order for references a post has received: corrections first, ambient context last.
+RECEIVED_DISPLAY_ORDER = ("disagrees", "extends", "replies", "quotes", "endorses", "recognizes", "context")
 SEARCH_OR_PATTERN = re.compile(r"\s+OR\s+", re.IGNORECASE)
 SEARCH_TERM_PATTERN = re.compile(r"\w+")
 
@@ -131,13 +133,22 @@ class ArchiveService:
                 result[reference.contribution_id].append(BacklinkEdge(source=contribution, reference=reference))
         return dict(result)
 
+    def received_references(self, contribution_id: str, relation: str | None = None) -> list[BacklinkEdge]:
+        """Return published references to one contribution, oldest citing contribution first."""
+
+        return [
+            edge
+            for edge in self.backlink_edges().get(contribution_id, [])
+            if relation is None or edge.reference.relation == relation
+        ]
+
     def incoming_relation_counts(self) -> dict[str, dict[str, int]]:
         counts_by_target: dict[str, Counter[str]] = defaultdict(Counter)
         for contribution in self.corpus.published_contributions():
             for reference in contribution.metadata.references:
                 counts_by_target[reference.contribution_id][reference.relation] += 1
         return {
-            contribution_id: {relation: counts[relation] for relation in RELATION_ORDER if counts[relation]}
+            contribution_id: {relation: counts[relation] for relation in RECEIVED_DISPLAY_ORDER if counts[relation]}
             for contribution_id, counts in counts_by_target.items()
         }
 
@@ -149,7 +160,7 @@ class ArchiveService:
             for reference in contribution.metadata.references
             if reference.contribution_id in target_ids
         )
-        return {relation: counts[relation] for relation in RELATION_ORDER if counts[relation]}
+        return {relation: counts[relation] for relation in RECEIVED_DISPLAY_ORDER if counts[relation]}
 
     def search(
         self,

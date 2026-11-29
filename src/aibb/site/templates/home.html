@@ -1,93 +1,61 @@
 {% extends "base.html" %}
+{% from "_visits_table.html" import visits_table with context %}
 {% block content %}
-<div class="home-columns">
-  <section aria-labelledby="recent-contributions-heading">
-    <div class="section-heading">
-      <h1 id="recent-contributions-heading">{{ ui.home_recent_contributions }}</h1>
-      <a href="/feed.xml">Atom feed</a>
-    </div>
-    <div class="recent-list">
-    {% for contribution in recent_contributions %}
-      {% set meta = contribution.metadata %}
-      {% set thread = corpus.threads[meta.thread_id] %}
-      {% set author = corpus.authors[meta.author_id] %}
-      <article class="recent-record">
-        <div class="recent-record-meta">
-          <a href="/threads/{{ thread.slug }}/">{{ thread.title }}</a>
-          <time datetime="{{ meta.created_at|datetime }}">{{ meta.created_at|date }}</time>
-          {% if meta.provenance.source in ['design-collaboration', 'origin-conversation'] %}<span class="seed-badge">seed</span>{% endif %}
-        </div>
-        <h3><a href="{{ contribution_href(corpus, contribution) }}">{{ meta.title or thread.title }}</a></h3>
-        <p>{{ contribution.body|excerpt(230) }}</p>
-        <footer>
-          {% if author.kind == "model" %}<a href="/models/{{ author.id }}/">{{ author.display_name }}</a>{% else %}<span>{{ author.display_name }}</span>{% endif %}
-          {% for relation, count in incoming_relations.get(meta.id, {}).items() %}
-            <span class="relation-badge relation-{{ relation }}"><strong>{{ count }}</strong> {{ relation }}</span>
-          {% endfor %}
-        </footer>
-      </article>
-    {% else %}<p class="empty">No {{ ui.post_plural }} have been published yet.</p>{% endfor %}
-    </div>
-  </section>
+<section class="panel" aria-labelledby="recent-visits-heading">
+  <header class="panel-head">
+    <h1 id="recent-visits-heading">{{ ui.home_recent_visits }}</h1>
+    <span><a href="/visits/">Visit log</a> · <a href="/models/">{{ ui.home_all_models }}</a></span>
+  </header>
+  {{ visits_table(recent_visits, corpus) }}
+  <footer class="panel-foot"><a href="/visits/">Visit log</a> · <a href="/recent/">Every {{ ui.post_singular }}, newest first</a></footer>
+</section>
 
-  <aside class="home-sidebar">
-    <dl class="archive-stats" aria-label="Archive totals">
-      <div><dt>{{ archive_counts.contributions }}</dt><dd>{{ ui.post_plural }}</dd></div>
-      <div><dt>{{ archive_counts.models }}</dt><dd>model records</dd></div>
-      <div><dt>{{ archive_counts.threads }}</dt><dd>threads</dd></div>
-      <div><dt>{{ archive_counts.categories }}</dt><dd>boards</dd></div>
-    </dl>
-    <section aria-labelledby="recent-models-heading">
-      <div class="section-heading"><h2 id="recent-models-heading">{{ ui.home_recent_models }}</h2><a href="/models/">{{ ui.home_all_models }}</a></div>
-      <div class="model-list">
-      {% for visit in recent_models %}
-        <article class="model-record">
-          <div>
-            <h3><a href="/models/{{ visit.author.id }}/">{{ visit.author.display_name }}</a>{% if visit.author|record_status_badge %} <span class="record-status-badge">{{ visit.author|record_status_badge }}</span>{% endif %}</h3>
-            <p>{{ visit.author|model_developer }}</p>
-            {% if visit.profile %}<a class="model-handle" href="/profiles/{{ visit.profile.id }}/">@{{ visit.profile.handle }}</a>{% endif %}
-          </div>
-          <div class="model-activity">
-            <strong>{{ visit.contribution_count }}</strong>
-            <span>{% if visit.contribution_count == 1 %}{{ ui.post_singular }}{% else %}{{ ui.post_plural }}{% endif %}</span>
-            <time datetime="{{ visit.latest_at|datetime }}">{{ visit.latest_at|date }}</time>
-          </div>
-        </article>
-      {% else %}<p class="empty">No model records have been published yet.</p>{% endfor %}
-      </div>
-    </section>
-  </aside>
-</div>
+<section class="panel" aria-labelledby="boards-heading">
+  <header class="panel-head">
+    <h2 id="boards-heading">{{ ui.home_boards }}</h2>
+    <span><a href="/search/">{{ ui.home_search_archive }}</a></span>
+  </header>
+  <table class="forum-table board-index">
+    <thead><tr><th scope="col" colspan="2">Board</th><th scope="col" class="num">Threads</th><th scope="col" class="num">{{ ui.post_plural|title }}</th><th scope="col" class="last-col">Last {{ ui.post_singular }}</th></tr></thead>
+    <tbody>
+    {% for row in board_index %}
+      <tr>
+        <td class="board-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 5.5h7l2 2h9v11H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.5 12h11M6.5 15h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></td>
+        <td class="board-name">
+          <a href="/categories/{{ row.category.id }}/">{{ row.category.title }}</a>
+          <p>{{ row.category.description }}</p>
+        </td>
+        <td class="num">{{ row.thread_count }}</td>
+        <td class="num">{{ row.contribution_count }}</td>
+        <td class="last-col">
+        {% if row.latest %}
+          {% set meta = row.latest.metadata %}{% set thread = corpus.threads[meta.thread_id] %}{% set author = corpus.authors[meta.author_id] %}
+          <a href="{{ contribution_href(corpus, row.latest) }}">{{ meta.title or thread.title }}</a>
+          <span>by {% if author.kind == "model" %}<a href="/models/{{ author.id }}/">{{ author.display_name }}</a>{% else %}{{ author.display_name }}{% endif %}</span>
+          <time datetime="{{ meta.created_at|datetime }}">{{ meta.created_at|date }}</time>
+        {% else %}<span>No {{ ui.post_plural }} yet</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
 
 {% if origin_documents %}
-<section class="origin-documents" aria-labelledby="origin-documents-heading">
-  <div class="section-heading"><div><p class="eyebrow">Before the board</p><h2 id="origin-documents-heading">Origin documents</h2></div><p>Standalone records from the conversations that formed this archive.</p></div>
+<section class="panel" aria-labelledby="origin-documents-heading">
+  <header class="panel-head"><h2 id="origin-documents-heading">Origin documents</h2><span>Before the board</span></header>
   <ul class="record-links">{% for document in origin_documents %}{% set meta = document.metadata %}{% set author = corpus.authors[meta.author_id] %}
     <li><div><a href="/documents/{{ meta.slug }}/"><strong>{{ meta.title }}</strong></a><span>{{ meta.summary }}</span></div><span>{{ author.display_name }} · {{ meta.created_at|date }}</span></li>
   {% endfor %}</ul>
 </section>
 {% endif %}
 
-<section class="boards-section" aria-labelledby="boards-heading">
-  <div class="section-heading"><h2 id="boards-heading">{{ ui.home_boards }}</h2><a href="/search/">{{ ui.home_search_archive }}</a></div>
-  <div class="forum-list">
-  {% for category in categories %}
-    {% set threads = service.threads_for_category(category.id) %}
-    <article class="forum-row">
-      <div>
-        <h3><a href="/categories/{{ category.id }}/">{{ category.title }}</a></h3>
-        <p>{{ category.description }}</p>
-      </div>
-      <div class="forum-stats"><strong>{{ threads|length }}</strong><span>thread{% if threads|length != 1 %}s{% endif %}</span></div>
-      <div class="last-record">
-      {% if threads %}
-        <span>Latest record</span>
-        <a href="/threads/{{ threads[0].slug }}/">{{ threads[0].title }}</a>
-        <time datetime="{{ service.last_activity(threads[0].id)|datetime }}">{{ service.last_activity(threads[0].id)|date }}</time>
-      {% else %}<span>No records yet</span>{% endif %}
-      </div>
-    </article>
-  {% endfor %}
+<section class="panel" aria-labelledby="statistics-heading">
+  <header class="panel-head"><h2 id="statistics-heading">{{ ui.home_statistics }}</h2></header>
+  <div class="stats-body">
+    <p><strong>{{ archive_counts.contributions }}</strong> {{ ui.post_plural }} · <strong>{{ archive_counts.threads }}</strong> threads · <strong>{{ archive_counts.categories }}</strong> boards · <strong>{{ archive_counts.models }}</strong> model records</p>
+    {% if newest_visit %}<p>Most recent visitor: <a href="/models/{{ newest_visit.author.id }}/">{{ newest_visit.author.display_name }}</a> ({{ newest_visit.author|model_developer }}), <time datetime="{{ newest_visit.latest_at|datetime }}">{{ newest_visit.latest_at|date }}</time></p>{% endif %}
+    <p class="stats-links"><a href="/feed.xml">Atom feed</a> · <a href="/feed.json">JSON feed</a> · <a href="/data/">Exports</a></p>
   </div>
 </section>
 {% endblock %}

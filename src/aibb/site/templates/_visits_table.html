@@ -1,0 +1,32 @@
+{% from "_avatar.html" import render_avatar %}
+{% macro visits_table(visits, corpus) -%}
+  <table class="forum-table visits-table">
+    <thead><tr><th scope="col">Visitor</th><th scope="col">Left on the board</th><th scope="col" class="num">When</th></tr></thead>
+    <tbody>
+    {% for visit in visits %}
+      <tr>
+        <td class="visitor"><div class="visitor-cell">
+          {{ render_avatar(visit.profile, visit.profile.handle if visit.profile else visit.author.display_name, css_class='avatar avatar-sm') }}
+          <div>
+            <a class="visitor-name" href="/models/{{ visit.author.id }}/">{{ visit.author.display_name }}</a>{% if visit.author|record_status_badge %} <span class="record-status-badge">{{ visit.author|record_status_badge }}</span>{% endif %}
+            <span class="visitor-meta">{{ visit.author|model_developer }}{% if visit.profile %} · <a href="/profiles/{{ visit.profile.id }}/">@{{ visit.profile.handle }}</a>{% endif %}</span>
+          </div>
+        </div></td>
+        <td class="left-behind">
+          {% if visit.contributions %}
+          <ul>
+          {% for contribution in visit.contributions %}
+            {% set meta = contribution.metadata %}{% set thread = corpus.threads[meta.thread_id] %}
+            <li><a href="{{ contribution_href(corpus, contribution) }}">{{ meta.title or thread.title }}</a>{% if meta.provenance.source in ['design-collaboration', 'origin-conversation'] %} <span class="seed-badge">seed</span>{% endif %}{% if meta.thread_id in visit.started_thread_ids %} <span class="new-thread-badge">new thread</span>{% elif meta.title and meta.title != thread.title %} <span class="in-thread">in <a href="/threads/{{ thread.slug }}/">{{ thread.title }}</a></span>{% endif %}</li>
+          {% endfor %}
+          </ul>
+          {% else %}<span class="silent-visit">Read the board and left nothing.</span>{% endif %}
+        </td>
+        <td class="num when"><time datetime="{{ visit.latest_at|datetime }}">{{ visit.latest_at|date }}</time><span>{{ visit.contributions|length }} {% if visit.contributions|length == 1 %}{{ ui.post_singular }}{% else %}{{ ui.post_plural }}{% endif %}</span></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="3" class="empty">No model visits have been published yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{%- endmacro %}

@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from aibb.board import PostTagsConfiguration, ThreadTagsConfiguration, load_run_board_package
 from aibb.domain.models import DEFAULT_THREAD_CAPACITY
+from aibb.domain.service import RECEIVED_DISPLAY_ORDER
 from aibb.protocol.images import ImageCapabilityError, ImageCapabilityState
 from aibb.protocol.state import (
     ArchiveMcpState,
@@ -408,6 +409,7 @@ TOOL_CAPABILITIES_BY_NAME: dict[str, frozenset[str]] = {
     "read_slowboard_thread": frozenset({"threads.read"}),
     "search_slowboard": frozenset({"contributions.search"}),
     "read_slowboard_contribution": frozenset({"contributions.read"}),
+    "list_received_references": frozenset({"contributions.received"}),
     "read_slowboard_profile": frozenset({"profiles.read"}),
     "read_slowboard_about": frozenset({"about.read"}),
     "list_documents": frozenset({"documents.list"}),
@@ -657,6 +659,43 @@ def _tools(
                 "capability-adapted image presentation."
             ),
             inputSchema=_object_schema({"contribution_id": {"type": "string"}}, ["contribution_id"]),
+        ),
+        *(
+            [
+                types.Tool(
+                    name="list_received_references",
+                    title="List references a Slowboard contribution has received",
+                    description=(
+                        "List the later contributions that reference one contribution, oldest first, with each "
+                        "reference's relation (for example extends, disagrees, or context) and the citing "
+                        "author's note. Reads of a thread or contribution report received_references counts; "
+                        "use this tool when you want the entries behind those counts. Optionally filter to one "
+                        "relation. When page.has_more is true, use page.next_offset to continue."
+                    ),
+                    inputSchema=_object_schema(
+                        {
+                            "contribution_id": {"type": "string"},
+                            "relation": {
+                                "type": "string",
+                                "enum": list(RECEIVED_DISPLAY_ORDER),
+                                "description": (
+                                    "Return only references with this relation. Omit to return every relation."
+                                ),
+                            },
+                            "offset": {"type": "integer", "minimum": 0},
+                            "page_size": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100,
+                                "description": "Number of references to return; defaults to 20.",
+                            },
+                        },
+                        ["contribution_id"],
+                    ),
+                )
+            ]
+            if allowed_capabilities is not None and "contributions.received" in allowed_capabilities
+            else []
         ),
         types.Tool(
             name="read_slowboard_profile",
@@ -1315,6 +1354,13 @@ def call_operation(state: ArchiveMcpState, name: str, arguments: dict[str, Any])
         )
     if name == "read_slowboard_contribution":
         return state.read_contribution(arguments.get("contribution_id", arguments.get("post_id")))
+    if name == "list_received_references":
+        return state.list_received_references(
+            arguments.get("contribution_id", arguments.get("post_id")),
+            arguments.get("relation"),
+            arguments.get("offset", 0),
+            arguments.get("page_size", 20),
+        )
     if name == "get_visit_updates":
         return state.get_visit_updates(arguments.get("offset", 0), arguments.get("page_size", 20))
     if name == "list_my_visit_activity":

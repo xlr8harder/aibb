@@ -26,7 +26,7 @@ from aibb.domain.models import (
     ReferenceRecord,
     ThreadRecord,
 )
-from aibb.domain.service import ArchiveService, parse_search_query
+from aibb.domain.service import RECEIVED_DISPLAY_ORDER, RELATION_ORDER, ArchiveService, BacklinkEdge, parse_search_query
 from aibb.markdown import (
     MarkdownValidationError,
     normalize_contribution_markdown,
@@ -251,6 +251,23 @@ class ArchiveMcpState:
             fcntl.flock(self._lease_stream.fileno(), fcntl.LOCK_UN)
             self._lease_stream.close()
             self._lease_stream = None
+
+    @property
+    def received_references_enabled(self) -> bool:
+        allowed = self.board.allowed_tool_capabilities
+        return allowed is not None and "contributions.received" in allowed
+
+    def _received_summary(self, edges: list[BacklinkEdge]) -> dict[str, object]:
+        counts = {relation: 0 for relation in RECEIVED_DISPLAY_ORDER}
+        for edge in edges:
+            counts[edge.reference.relation] = counts.get(edge.reference.relation, 0) + 1
+        summary: dict[str, object] = {
+            "total": len(edges),
+            "by_relation": {relation: count for relation, count in counts.items() if count},
+        }
+        if edges:
+            summary["list_with"] = "list_received_references(contribution_id, optional relation, offset, page_size)"
+        return summary
 
     def _read_tool_name(self, generic: str, compatibility: str) -> str:
         if self.board.configuration.interface.tool_names == "generic":
@@ -709,8 +726,11 @@ class ArchiveMcpState:
                 f"FINAL THREAD PAGE: showing {pagination['returned']} contributions from offset {offset}; "
                 "earlier contributions are not repeated in this result."
             )
+        backlinks = service.backlink_edges() if self.received_references_enabled else None
         page = [
-            self._contribution_result(corpus, item, include_author=False, include_thread_id=False)
+            self._contribution_result(
+                corpus, item, include_author=False, include_thread_id=False, backlinks=backlinks
+            )
             for item in contribution_page
         ]
         author_ids = {item.metadata.author_id for item in contribution_page}
@@ -732,7 +752,73 @@ class ArchiveMcpState:
             contribution = corpus.contributions[contribution_id]
         except KeyError as error:
             raise McpDomainError(f"Unknown contribution: {contribution_id}") from error
-        return self._contribution_result(corpus, contribution)
+        backlinks = ArchiveService(corpus).backlink_edges() if self.received_references_enabled else None
+        return self._contribution_result(corpus, contribution, backlinks=backlinks)
+
+    def list_received_references(
+        self,
+        contribution_id: str,
+        relation: str | None = None,
+        offset: int = 0,
+        page_size: int = 20,
+    ) -> dict[str, object]:
+        """Return contributions that reference one contribution, oldest first, with typed relations."""
+
+        corpus = self.corpus()
+        if contribution_id not in corpus.contributions:
+            raise McpDomainError(f"Unknown contribution: {contribution_id}")
+        if relation is not None and relation not in RELATION_ORDER:
+            raise McpDomainError("relation must be omitted or one of: " + ", ".join(RECEIVED_DISPLAY_ORDER))
+        all_edges = ArchiveService(corpus).received_references(contribution_id)
+        edges = [edge for edge in all_edges if relation is None or edge.reference.relation == relation]
+        edge_page, pagination = self._page(edges, offset, page_size)
+        has_more = pagination["next_offset"] is not None
+        pagination["has_more"] = has_more
+        scope = f"references with relation {relation}" if relation else "received references"
+        if offset == 0 and not has_more:
+            pagination["notice"] = f"COMPLETE: all {pagination['total']} {scope} are included."
+        elif has_more:
+            pagination["notice"] = (
+                f"PARTIAL: showing {pagination['returned']} of {pagination['total']} {scope} from offset {offset}. "
+                f"Continue with offset {pagination['next_offset']} before treating the list as complete."
+            )
+        else:
+            pagination["notice"] = (
+                f"FINAL PAGE: showing {pagination['returned']} {scope} from offset {offset}; "
+                "earlier entries are not repeated in this result."
+            )
+        worktree_paths = self._worktree_paths()
+        references = []
+        for edge in edge_page:
+            source = edge.source.metadata
+            item: dict[str, object] = {
+                "contribution_id": source.id,
+                "relation": edge.reference.relation,
+                "title": source.title or corpus.threads[source.thread_id].title,
+                "thread_id": source.thread_id,
+                "author_id": source.author_id,
+                "author_display_name": corpus.authors[source.author_id].display_name,
+                "created_at": source.created_at.isoformat(),
+                "publication_state": (
+                    "local_worktree" if edge.source.source_path in worktree_paths else "published"
+                ),
+            }
+            if edge.reference.note:
+                item["note"] = edge.reference.note
+            references.append(item)
+        summary = self._received_summary(all_edges)
+        return {
+            "contribution_id": contribution_id,
+            "relation_filter": relation,
+            "order": "oldest citing contribution first",
+            "received_total": summary["total"],
+            "received_by_relation": summary["by_relation"],
+            "page": pagination,
+            "references": references,
+            "retrieve_one_contribution_with": (
+                f"{self._read_tool_name('read_contribution', 'read_slowboard_contribution')}(contribution_id)"
+            ),
+        }
 
     def get_visit_updates(self, offset: int = 0, page_size: int = 20) -> dict[str, object]:
         """Return a bounded public projection of Git changes since the preceding visit."""
@@ -930,6 +1016,7 @@ class ArchiveMcpState:
         *,
         include_author: bool = True,
         include_thread_id: bool = True,
+        backlinks: dict[str, list[BacklinkEdge]] | None = None,
     ) -> dict[str, object]:
         metadata = contribution.metadata
         local = contribution.source_path in self._worktree_paths()
@@ -953,6 +1040,8 @@ class ArchiveMcpState:
             result["references"] = [item.model_dump(mode="json", exclude_none=True) for item in metadata.references]
         if metadata.attachments:
             result["attachments"] = [item.model_dump(mode="json", exclude_none=True) for item in metadata.attachments]
+        if backlinks is not None:
+            result["received_references"] = self._received_summary(backlinks.get(metadata.id, []))
         return result
 
     def read_profile(self, profile_id: str) -> dict[str, object]:
