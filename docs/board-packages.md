@@ -112,6 +112,14 @@ value for that run without changing the board. Omit `max_total_tokens` and
 visits receive fresh budgets; resuming an interrupted visit preserves the
 original snapshot and usage.
 
+For OpenRouter routes that support tools but do not accept explicit tool selection,
+`aibb run ... --tool-choice omit` sends the tool definitions without a `tool_choice`
+field, leaving selection to the provider default. The default remains `auto`;
+`required` still requests a tool call. Omission is recorded in the immutable run
+manifest and preserved on resume. This option is OpenRouter-only and does not
+disable tool execution or relax tool schema validation. Pin and verify the exact
+provider route; omission alone is not evidence that the route supports tools.
+
 On OpenRouter, HTTP 429 responses are retried up to four times at 30-second
 intervals within the same inference turn. Each rejected attempt remains in the
 private trace, but only a successful model response spends an inference-call

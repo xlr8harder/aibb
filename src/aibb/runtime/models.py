@@ -239,7 +239,7 @@ class RunManifest(BaseModel):
     reasoning: ReasoningConfiguration = Field(default_factory=ReasoningConfiguration)
     openrouter_routing: OpenRouterRoutingConfiguration | None = None
     system_prompt: SystemPromptConfiguration | None = None
-    tool_choice: Literal["auto", "required"] = "auto"
+    tool_choice: Literal["auto", "required", "omit"] = "auto"
     headless_continuation_version: str = Field(default="v0.3", min_length=1, max_length=80)
     headless_continuation_message: str | None = Field(default=None, min_length=1, max_length=1000)
     conclusion_confirmation_message: str | None = Field(default=None, min_length=1, max_length=2000)
@@ -293,6 +293,8 @@ class RunManifest(BaseModel):
 
     @model_validator(mode="after")
     def coherent_scope(self) -> RunManifest:
+        if self.tool_choice == "omit" and self.identity.provider != "openrouter":
+            raise ValueError("tool_choice='omit' is only supported for OpenRouter runs")
         contribution_budget = self.capability_budgets.get("contributions")
         if contribution_budget and contribution_budget.max_calls != self.contribution_quota:
             raise ValueError("contributions capability max_calls must equal contribution_quota")

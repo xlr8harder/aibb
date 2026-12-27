@@ -598,7 +598,7 @@ def create_run_manifest(
     model_input_modalities: list[str] | None = None,
     reasoning: Any = None,
     openrouter_routing: OpenRouterRoutingConfiguration | None = None,
-    tool_choice: Literal["auto", "required"] = "auto",
+    tool_choice: Literal["auto", "required", "omit"] = "auto",
     image_input_supported: bool = False,
     image_input_source: Literal["catalog", "curator-override"] = "catalog",
     image_capabilities_enabled: bool = False,

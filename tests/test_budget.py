@@ -16,6 +16,16 @@ from aibb.runtime.models import (
 )
 
 
+def test_omitted_tool_choice_survives_manifest_roundtrip_and_is_openrouter_only() -> None:
+    data = make_manifest().model_dump(mode="json")
+    data["tool_choice"] = "omit"
+    restored = RunManifest.model_validate_json(RunManifest.model_validate(data).model_dump_json())
+    assert restored.tool_choice == "omit"
+    data["identity"]["provider"] = "anthropic"
+    with pytest.raises(ValueError, match="only supported for OpenRouter"):
+        RunManifest.model_validate(data)
+
+
 def make_manifest(*, quota: int = 1) -> RunManifest:
     now = datetime.now(UTC)
     return RunManifest(

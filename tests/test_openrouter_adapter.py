@@ -152,7 +152,8 @@ def test_anthropic_cache_breakpoints_keep_fixed_opening_and_three_recent_boundar
 
 
 @pytest.mark.asyncio
-async def test_openrouter_adapter_captures_payload_response_usage_and_tools(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tool_choice", ["required", "omit"])
+async def test_openrouter_adapter_captures_payload_response_usage_and_tools(tmp_path: Path, tool_choice: str) -> None:
     requests: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -228,7 +229,7 @@ async def test_openrouter_adapter_captures_payload_response_usage_and_tools(tmp_
             "allow_fallbacks": False,
             "require_parameters": True,
         },
-        tool_choice="required",
+        tool_choice=tool_choice,
         output_token_parameter="max_completion_tokens",
         transport=httpx.MockTransport(handler),
     )
@@ -268,7 +269,11 @@ async def test_openrouter_adapter_captures_payload_response_usage_and_tools(tmp_
         "allow_fallbacks": False,
         "require_parameters": True,
     }
-    assert requests[0]["tool_choice"] == "required"
+    if tool_choice == "omit":
+        assert all("tool_choice" not in request for request in requests)
+        assert all(request["tools"] for request in requests)
+    else:
+        assert requests[0]["tool_choice"] == "required"
     assert requests[0]["max_completion_tokens"] == 500
     assert "max_tokens" not in requests[0]
     assert requests[1]["messages"][-1] == {

@@ -2421,10 +2421,10 @@ def run_model(
         ),
     ] = None,
     tool_choice: Annotated[
-        Literal["auto", "required"],
+        Literal["auto", "required", "omit"],
         typer.Option(
             "--tool-choice",
-            help="Provider tool-choice policy recorded in the immutable run scope.",
+            help="Provider tool-choice policy; omit leaves the field absent on OpenRouter. Persisted on resume.",
         ),
     ] = "auto",
     administrator_note: Annotated[
@@ -2633,6 +2633,8 @@ def run_model(
         run_id = resume_run
     else:
         selected_provider = provider or "openrouter"
+        if tool_choice == "omit" and selected_provider != "openrouter":
+            raise typer.BadParameter("--tool-choice omit is only supported for OpenRouter runs")
         model = model or "openai/gpt-5.6-luna"
         reasoning_mode = reasoning_mode or "auto"
         if openrouter_provider is not None and selected_provider != "openrouter":

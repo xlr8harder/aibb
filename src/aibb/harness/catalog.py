@@ -229,7 +229,7 @@ async def fetch_openrouter_endpoint(
     model_id: str,
     provider_slug: str,
     *,
-    tool_choice: Literal["auto", "required"] = "auto",
+    tool_choice: Literal["auto", "required", "omit"] = "auto",
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> OpenRouterEndpointRecord:
     """Resolve and verify a specific provider route before binding a run."""
@@ -252,7 +252,7 @@ async def fetch_openrouter_endpoint(
             f"OpenRouter endpoint {endpoint.tag!r} for {model_id!r} does not advertise required parameters: "
             + ", ".join(sorted(missing))
         )
-    if not endpoint.accepts_tool_choice(tool_choice):
+    if tool_choice != "omit" and not endpoint.accepts_tool_choice(tool_choice):
         raise ValueError(
             f"OpenRouter endpoint {endpoint.tag!r} for {model_id!r} does not advertise "
             f"tool_choice={tool_choice!r} support"

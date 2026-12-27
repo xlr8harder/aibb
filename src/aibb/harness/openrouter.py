@@ -370,7 +370,7 @@ class OpenRouterAdapter:
         app_title: str = "AIBB controlled harness",
         reasoning_parameter: dict[str, object] | None = None,
         provider_routing: dict[str, object] | None = None,
-        tool_choice: Literal["auto", "required"] = "auto",
+        tool_choice: Literal["auto", "required", "omit"] = "auto",
         output_token_parameter: Literal["max_tokens", "max_completion_tokens"] = "max_tokens",
         endpoint: str = OPENROUTER_ENDPOINT,
         request_headers: dict[str, str] | None = None,
@@ -443,9 +443,11 @@ class OpenRouterAdapter:
         anthropic_cache = _is_anthropic_model(model.id)
         if anthropic_cache:
             _add_anthropic_cache_breakpoints(payload["messages"])
+        if self.tool_choice == "omit":
+            payload.pop("tool_choice")
         if not payload["tools"]:
             payload.pop("tools")
-            payload.pop("tool_choice")
+            payload.pop("tool_choice", None)
         if self.reasoning_parameter:
             payload["reasoning"] = self.reasoning_parameter
         if self.provider_routing:

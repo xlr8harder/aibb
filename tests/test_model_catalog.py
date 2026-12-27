@@ -180,6 +180,11 @@ async def test_specific_openrouter_endpoint_rejects_missing_tool_choice() -> Non
             transport=httpx.MockTransport(handler),
         )
 
+    endpoint = await fetch_openrouter_endpoint(
+        "example/model", "example", tool_choice="omit", transport=httpx.MockTransport(handler)
+    )
+    assert endpoint.tag == "example"
+
 
 @pytest.mark.asyncio
 async def test_specific_openrouter_endpoint_accepts_value_level_tool_choice_support() -> None:
